@@ -73,9 +73,9 @@ and [event stream docs](https://github.com/amule-org/amule/blob/master/docs/api/
 > [!IMPORTANT]
 > These are two different passwords: `WEBUI_PWD` is the one you log in to the Web UI with,
 > while `GUI_PWD` is the External Connections password (amulegui/amulecmd, and amuleapi
-> internally) and never logs you into the web page. Set both. If you leave them out, random
-> passwords are generated on the first start and only printed to the container logs
-> (`docker logs amule`).
+> internally) and never logs you into the web page. Set `WEBUI_PWD`, and `GUI_PWD` if you use
+> amulegui or amulecmd. If you leave them out, random passwords are generated and only printed
+> to the container logs (`docker logs amule`).
 
 > [!NOTE]
 > amuleapi speaks plain HTTP, so don't expose port `4711` to the Internet directly. Put a
@@ -112,9 +112,6 @@ shared audio and video file to fill in the Length, Bitrate and Codec other clien
 their search results. The first scan of a large library takes a while, one probe per file in
 a background thread. Disable it in *Preferences -> Files -> Media metadata extraction*.
 
-The previous Web UI (`amuleweb`) is deprecated and will be removed. It is still available
-as a temporary fallback, see [Legacy Web UI (amuleweb)](#legacy-web-ui-amuleweb).
-
 For better download speed you have to open these ports:
 
 * 4662 TCP
@@ -150,7 +147,7 @@ services:
       - MOD_AUTO_SHARE_DIRECTORIES=/downloads/incoming;/my_movies
     ports:
       - "4711:4711" # Web UI and REST API (amuleapi)
-      - "4712:4712" # External connections (amuleapi, amulegui, amulecmd)
+      - "4712:4712" # External connections (amulegui, amulecmd)
       - "4662:4662" # ED2K client-to-client TCP (required for High ID)
       - "4665:4665/udp" # ED2K server UDP (global searches, TCP port +3)
       - "4672:4672/udp" # Extended eMule protocol and Kademlia UDP
@@ -195,7 +192,7 @@ Container images are configured using parameters passed at runtime (such as thos
 | Parameter | Function |
 | :----: | --- |
 | `-p 4711` | Web UI and REST API port (amuleapi). |
-| `-p 4712` | External connections port (amuleapi, amulegui, amulecmd). |
+| `-p 4712` | External connections port (amulegui, amulecmd). |
 | `-p 4662` | ED2K client-to-client TCP (required for High ID). It must be open to the Internet. |
 | `-p 4665/udp` | ED2K server UDP (global searches, TCP port +3). It must be open to the Internet. |
 | `-p 4672/udp` | Extended eMule protocol and Kademlia UDP. It must be open to the Internet. |
@@ -207,8 +204,7 @@ Container images are configured using parameters passed at runtime (such as thos
 | `-e WEBUI_PWD=<fill_password>` | Set the Web UI admin password, the one you log in to the Web UI with. It will overwrite the password in the config files. |
 | `-e WEBUI_GUEST_PWD=<fill_password>` | Set the Web UI guest password, a read-only account. Optional, leave it empty to disable the guest account. If you remove the variable entirely, whatever was set before is kept. |
 | `-e WEBUI_BASE_PATH=/amule` | Serve the Web UI and REST API under a sub-path, for a reverse proxy that shares the hostname with other apps. Only letters, digits, `-`, `.`, `_`, `~` and `/` are allowed. Optional, not set by default (no path). |
-| `-e WEBUI_ENABLED=true` | Start the Web UI and REST API service (amuleapi, or amuleweb when `LEGACY_AMULEWEB_ENABLED=true`). Optional, enabled by default. Set it to `false` to run a headless container with only the amuled daemon, reachable through External Connections on port 4712 (amulegui/amulecmd). |
-| `-e LEGACY_AMULEWEB_ENABLED=false` | Start the deprecated legacy Web UI (amuleweb) instead of amuleapi, on the same port. Optional, disabled by default. See [Legacy Web UI (amuleweb)](#legacy-web-ui-amuleweb). |
+| `-e WEBUI_ENABLED=true` | Start the Web UI and REST API service (amuleapi). Optional, enabled by default. Set it to `false` to run a headless container with only the amuled daemon, reachable through External Connections on port 4712 (amulegui/amulecmd). |
 | `-e TEMP_DIR=/downloads/temp` | Path inside the container for incomplete downloads. Optional, defaults to `/downloads/temp`. |
 | `-e INCOMING_DIR=/downloads/incoming` | Path inside the container for completed downloads. Optional, defaults to `/downloads/incoming`. |
 | `-e FIX_PERMISSIONS=true` | Change ownership of the temp and incoming directories at startup. Optional, enabled by default. Set it to `false` on network mounts (NFS, CIFS/SMB), where the ownership is dictated by the export or the mount options and `chown` is rejected. Make sure those paths are already accessible by `PUID`/`PGID`. |
@@ -241,10 +237,8 @@ Read the upstream [release notes](https://amule-org.github.io/changelog/3.3.0). 
    with `ECPasswordVerifier`, and 3.2.0 does not start without it (`GUI_PWD` does not add
    it back). Before rolling back, add `ECPassword=<digest>` under `[ExternalConnect]`,
    copying the digest from `Password` in the `[EC]` section of `remote.conf`.
-3. **The legacy Web UI reads `remote.conf`.** With `LEGACY_AMULEWEB_ENABLED=true`, move any
-   `[WebServer]` customization from `amule.conf` to `remote.conf`, where some keys are
-   renamed (`Password` → `AdminPassword`, `PasswordLow` → `GuestPassword`,
-   `UseLowRightsUser` → `AllowGuest`, `WebUPnPTCPPort` → `UPnPTCPPort`).
+3. **The legacy Web UI (`amuleweb`) is removed.** `LEGACY_AMULEWEB_ENABLED` is ignored and
+   amuleapi starts instead, see [Upgrading from 3.0.x](#upgrading-from-30x).
 
 ## Upgrading to 3.2.0
 
@@ -261,7 +255,7 @@ The ones that matter in this image:
 
 ## Upgrading from 3.0.x
 
-Version 3.1.0 replaced the legacy Web UI (`amuleweb`, deprecated upstream) with `amuleapi`
+Version 3.1.0 replaced the legacy Web UI (`amuleweb`, removed in 3.3.0) with `amuleapi`
 and its new Web UI, on the same port `4711`. Read this before upgrading from 3.0.x, and back
 up your configuration volume first.
 
@@ -287,9 +281,6 @@ up your configuration volume first.
 5. **UPnP no longer forwards the Web UI port.** Only relevant if you run with
    `network_mode: host` and had `UPnPWebServerEnabled=1`: amuleapi has no UPnP support, so
    port `4711` has to be forwarded by hand from now on. See the [UPnP](#upnp) section.
-
-If the new Web UI gives you trouble you can roll back at any time with
-`LEGACY_AMULEWEB_ENABLED=true`, see [Legacy Web UI (amuleweb)](#legacy-web-ui-amuleweb).
 
 ## UPnP
 
@@ -322,7 +313,7 @@ services:
 You also have to enable UPnP in aMule itself, then restart the container. In `amule.conf` set `UPnPEnabled=1`, which forwards the eD2k TCP port (4662) and the UDP ports (4665, 4672). Optionally `UPnPECEnabled=1` forwards the External Connections port.
 
 > [!NOTE]
-> The Web UI port cannot be forwarded by UPnP: amuleapi has no UPnP support (`UPnPWebServerEnabled` belongs to the legacy Web UI). Forward `4711` by hand if you need it reachable from outside your network, behind a reverse proxy with TLS.
+> The Web UI port cannot be forwarded by UPnP: amuleapi has no UPnP support. Forward `4711` by hand if you need it reachable from outside your network, behind a reverse proxy with TLS.
 
 > [!NOTE]
 > `UPnPTCPPort` (default `50000`) is **not** a forwarded port — it is the local port aMule's UPnP stack uses to communicate with the router. Leave it at the default unless it conflicts with another service. If you run a local firewall, allow local TCP `50000` and UDP `1900`.
@@ -342,7 +333,7 @@ We have implemented a cron scheduler to restart aMule from time to time. To enab
 
 ### Auto share mod
 
-By default, aMule only shares the "incoming" directory. The new Web UI can add and remove share roots itself (`/api/v1/share_directories`), as long as they are under a root listed in `allowed-remote-dirs.dat` (see [Application Setup](#application-setup)), so this mod is **disabled by default**. It is only useful with the [legacy Web UI](#legacy-web-ui-amuleweb), which cannot select shares, or to declare shares from docker-compose without the UI.
+By default, aMule only shares the "incoming" directory. The Web UI can add and remove share roots itself (`/api/v1/share_directories`), as long as they are under a root listed in `allowed-remote-dirs.dat` (see [Application Setup](#application-setup)), so this mod is **disabled by default**. It is only useful to declare shares from docker-compose.
 
 When enabled, the mod writes the listed directories as recursive shared roots (`shareddir-recursive.dat`) every time the container starts, so aMule shares each directory together with **all of its sub-directories**. New sub-directories created later are shared automatically too (see `AutoRescanSharedDirs` below). aMule regenerates `shareddir.dat` (the union of all shared directories) on startup.
 * `MOD_AUTO_SHARE_ENABLED=true`
@@ -353,54 +344,8 @@ When enabled, the mod writes the listed directories as recursive shared roots (`
 
 #### Shared directories scanning
 
-These options control how aMule scans the shared directories. Change them from the new Web UI, or by editing `amule.conf` in the config volume with the container stopped. `FollowSymlinksInShares` can only be changed in `amule.conf`.
+These options control how aMule scans the shared directories. Change them from the Web UI, or by editing `amule.conf` in the config volume with the container stopped. `FollowSymlinksInShares` can only be changed in `amule.conf`.
 * `AutoRescanSharedDirs=1` => aMule watches the shared directories and detects changes (new files and sub-directories) automatically, without a manual "Reload shared files". New sub-directories under a recursive root are shared on the fly. Set to `0` to disable the watcher.
 * `FollowSymlinksInShares=1` => aMule follows symbolic links while scanning the shared directories. Set to `0` to skip symlinked files and directories entirely.
 * `ExcludeSharePatterns` => `|`-separated glob patterns of file and folder names to skip while scanning. The default skips OS metadata files and, since 3.2.0, Office documents. Once the list is saved to `amule.conf`, for example after changing the preferences, aMule keeps it on upgrades. The container only replaces an unchanged 3.1.0 default with the new one.
 * `ExcludeSharePatternsUseRegex=0` => Set to `1` to treat `ExcludeSharePatterns` as a single regular expression instead of glob patterns.
-
-## Legacy Web UI (amuleweb)
-
-> [!WARNING]
-> `amuleweb` is deprecated upstream and will be removed from aMule, and from this image,
-> in a future release. It is kept only as a fallback while the new Web UI matures, so
-> please migrate to amuleapi instead of settling here.
-
-![aMule legacy Web UI screenshot](doc/screenshot_legacy.png)
-
-Set `LEGACY_AMULEWEB_ENABLED=true` and the container starts `amuleweb` instead of
-`amuleapi`, on the same port `4711`. The amuleapi files in the configuration volume are
-kept, so removing the variable switches back to the new Web UI.
-
-In this mode the settings are read from the `[WebServer]` section of `remote.conf`, the Web
-UI password is the `WEBUI_PWD` one stored there, and there is no REST API and no read-only
-guest account (`WEBUI_GUEST_PWD` is ignored).
-
-<details>
-<summary>Screenshot of the legacy Web UI</summary>
-
-![Legacy Web UI Screenshot](doc/screenshot_legacy.png)
-
-</details>
-
-### Custom theme
-
-The Docker image ships with the default aMule Web UI theme. The previously bundled
-[AmuleWebUI-Reloaded](https://github.com/MatteoRagni/AmuleWebUI-Reloaded) theme has been
-removed because it is not compatible with aMule 3.0.0.
-
-You can still use a custom theme by mounting it as an external volume inside the web
-server templates directory (`/usr/share/amule/webserver/<ThemeName>`) and pointing the
-`Template` option to it in the `remote.conf` file:
-
-```yaml
-services:
-  amule:
-    # ... rest of the service definition ...
-    volumes:
-      - /path/to/my-theme:/usr/share/amule/webserver/MyTheme
-```
-
-Then edit the `remote.conf` file, set `Template=MyTheme` and restart the container.
-Leave `Template=` empty to use the default theme. The theme directory must contain
-`login.php` at its root, otherwise aMule silently falls back to the default theme.

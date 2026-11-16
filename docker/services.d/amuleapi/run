@@ -1,17 +1,12 @@
 #!/bin/sh
 
 if [ "${WEBUI_ENABLED:-true}" != "true" ]; then
-    printf "[SUPERVISOR] Web UI disabled (WEBUI_ENABLED=false). Not starting amuleapi/amuleweb.\n"
+    printf "[SUPERVISOR] Web UI disabled (WEBUI_ENABLED=false). Not starting amuleapi.\n"
     # s6 restarts run when it exits, so keep the disabled service idle instead of crash-looping
     exec sleep infinity
 fi
 
-printf "[SUPERVISOR] Waiting 5 s before starting the Web UI service ...\n"
+# Give amuled time to open the External Connections port
 sleep 5
-if [ "${LEGACY_AMULEWEB_ENABLED}" = "true" ]; then
-    printf "[SUPERVISOR] Starting amuleweb service (legacy Web UI) ...\n"
-    # amuleweb reads $HOME/.aMule/remote.conf
-    exec env HOME=/home/amule setpriv --reuid "${AMULE_UID}" --regid "${AMULE_GID}" --init-groups amuleweb --quiet
-fi
 printf "[SUPERVISOR] Starting amuleapi service ...\n"
 exec setpriv --reuid "${AMULE_UID}" --regid "${AMULE_GID}" --init-groups amuleapi --config-dir="${AMULE_HOME}" --no-log-file

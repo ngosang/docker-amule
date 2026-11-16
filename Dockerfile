@@ -8,7 +8,7 @@ WORKDIR /tmp
 # libatomic1: required for 32-bit targets (386, arm/v5, arm/v7)
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake make git binutils-dev ca-certificates pkg-config python3 libatomic1 \
-        libboost-dev libcrypto++-dev libmaxminddb-dev libreadline-dev libcurl4-openssl-dev libpcre2-dev zlib1g-dev libpng-dev libupnp-dev \
+        libboost-dev libcrypto++-dev libmaxminddb-dev libreadline-dev libcurl4-openssl-dev libpcre2-dev zlib1g-dev libupnp-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # wxWidgets is built from source because of a bug in wx: amuled hits a use-after-free in
@@ -59,7 +59,6 @@ RUN git init -q amule-src && \
         -DBUILD_MONOLITHIC=NO \
         -DBUILD_DAEMON=YES \
         -DBUILD_AMULECMD=YES \
-        -DBUILD_WEBSERVER=YES \
         -DBUILD_AMULEAPI=YES \
         -DBUILD_ALCC=YES \
         -DENABLE_IP2COUNTRY=YES \
@@ -76,19 +75,19 @@ ENV DEBIAN_FRONTEND=noninteractive
 LABEL maintainer="ngosang@hotmail.es"
 
 # Copy binaries and Web UI
-COPY --from=builder /usr/bin/alcc /usr/bin/amuleapi /usr/bin/amulecmd /usr/bin/amuled /usr/bin/amuleweb /usr/bin/ed2k /usr/bin/
+COPY --from=builder /usr/bin/alcc /usr/bin/amuleapi /usr/bin/amulecmd /usr/bin/amuled /usr/bin/ed2k /usr/bin/
 COPY --from=builder /usr/libexec/amule /usr/libexec/amule
 COPY --from=builder /usr/share/amule /usr/share/amule
 COPY --from=builder /usr/lib/libwx_baseu*.so.0.*.* /usr/lib/
 
 # Install runtime dependencies and remove unnecessary locale files
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        libcrypto++8t64 libreadline8t64 libgcc-s1 libstdc++6 libpng16-16t64 libpcre2-32-0 libupnp17t64 libmaxminddb0 \
+        libcrypto++8t64 libreadline8t64 libgcc-s1 libstdc++6 libpcre2-32-0 libupnp17t64 libmaxminddb0 \
         libatomic1 libbinutils ca-certificates curl tzdata procps pwgen s6 cron systemd-standalone-sysusers \
     && rm -rf /var/lib/apt/lists/* /usr/share/locale /usr/share/doc/* /usr/share/doc-base /usr/share/lintian && \
     ldconfig && \
     # Check binaries are OK (fail the build if any shared library is missing)
-    for bin in /usr/bin/alcc /usr/bin/amuleapi /usr/bin/amulecmd /usr/bin/amuled /usr/bin/amuleweb /usr/bin/ed2k /usr/libexec/amule/amule-media-probe; do \
+    for bin in /usr/bin/alcc /usr/bin/amuleapi /usr/bin/amulecmd /usr/bin/amuled /usr/bin/ed2k /usr/libexec/amule/amule-media-probe; do \
         if ldd "$bin" | grep -q "not found"; then echo "ERROR: missing shared libraries in $bin:"; ldd "$bin"; exit 1; fi; \
     done
 

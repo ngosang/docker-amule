@@ -28,7 +28,6 @@ AMULEAPI_PASSWORDS=${AMULE_HOME}/amuleapi-passwords
 
 printf "[INIT] Starting aMule configuration ...\n"
 
-# Create configuration files if don't exist
 AMULE_GROUP="amule"
 if grep -q ":${AMULE_GID}:" /etc/group; then
     printf "[INIT] Group %s already exists. Won't be created.\n" "${AMULE_GID}"
@@ -46,16 +45,16 @@ if grep -q ":${AMULE_UID}:" /etc/passwd; then
     printf "[INIT] User %s with UID %s will be used as amule user.\n" "${AMULE_USER}" "${AMULE_UID}"
 else
     printf "[INIT] Creating user %s with UID %s ...\n" "${AMULE_USER}" "${AMULE_UID}"
-    useradd -u "${AMULE_UID}" -g "${AMULE_GROUP}" -s "/usr/sbin/nologin" -d "/home/amule" -M -N -c "First Last,RoomNumber,WorkPhone,HomePhone" "${AMULE_USER}"
+    useradd -u "${AMULE_UID}" -g "${AMULE_GROUP}" -s "/usr/sbin/nologin" -d "/home/amule" -M -N "${AMULE_USER}"
 fi
 
 if [ ! -d "${AMULE_INCOMING}" ]; then
-    printf "[INIT] Directory %s does not exists. Creating ...\n" "${AMULE_INCOMING}"
+    printf "[INIT] Directory %s does not exist. Creating ...\n" "${AMULE_INCOMING}"
     mkdir -p "${AMULE_INCOMING}"
 fi
 
 if [ ! -d "${AMULE_TEMP}" ]; then
-    printf "[INIT] Directory %s does not exists. Creating ...\n" "${AMULE_TEMP}"
+    printf "[INIT] Directory %s does not exist. Creating ...\n" "${AMULE_TEMP}"
     mkdir -p "${AMULE_TEMP}"
 fi
 
@@ -64,24 +63,11 @@ if [ ! -d ${AMULE_HOME} ]; then
     mkdir -p "${AMULE_HOME}"
 fi
 
-if [ -z "${GUI_PWD}" ]; then
-    AMULE_GUI_PWD=$(pwgen -s 14)
-else
-    AMULE_GUI_PWD="${GUI_PWD}"
-fi
+AMULE_GUI_PWD="${GUI_PWD:-$(pwgen -s 14)}"
 AMULE_GUI_ENCODED_PWD=$(printf "%s" "${AMULE_GUI_PWD}" | md5sum | cut -d ' ' -f 1)
 
-if [ -z "${WEBUI_PWD}" ]; then
-    AMULE_WEBUI_PWD=$(pwgen -s 14)
-else
-    AMULE_WEBUI_PWD="${WEBUI_PWD}"
-fi
-AMULE_WEBUI_ENCODED_PWD=$(printf "%s" "${AMULE_WEBUI_PWD}" | md5sum | cut -d ' ' -f 1)
-
 if [ ! -f ${AMULE_CONF} ]; then
-    printf "[INIT] Remote GUI password: %s\n" "${AMULE_GUI_PWD}"
-    printf "[INIT] Web UI password: %s\n" "${AMULE_WEBUI_PWD}"
-
+    [ -n "${GUI_PWD}" ] || printf "[INIT] Remote GUI password: %s\n" "${AMULE_GUI_PWD}"
     printf "[INIT] File %s NOT found. Generating new default configuration ...\n" "${AMULE_CONF}"
     cat > ${AMULE_CONF} <<- EOM
 [eMule]
@@ -210,17 +196,6 @@ TransmitOnlyUploadingClients=0
 AuthFailureThreshold=10
 AuthFailureWindowSeconds=60
 AuthLockoutSeconds=300
-[WebServer]
-Enabled=0
-PasswordLow=
-Port=4711
-WebUPnPTCPPort=50001
-UPnPWebServerEnabled=0
-UseGzip=1
-UseLowRightsUser=0
-PageRefreshTime=120
-Template=
-Path=amuleweb
 [AmuleApi]
 Enabled=0
 BindAddress=127.0.0.1
@@ -266,8 +241,7 @@ CoreCommand=
 GUIEnabled=0
 GUICommand=
 EOM
-    printf "[INIT] File %s successfullly generated.\n" "${AMULE_CONF}"
-    AMULE_CONF_CREATED=true
+    printf "[INIT] File %s successfully generated.\n" "${AMULE_CONF}"
 else
     printf "[INIT] File %s found. Using existing configuration.\n" "${AMULE_CONF}"
 fi
@@ -280,18 +254,12 @@ if [ -n "${GUI_PWD}" ]; then
 fi
 
 # MD5 digest of the External Connections password, from the first file that has it. amuled
-# removes ECPassword on start, so remote.conf and amuleapi.conf keep it. amuleweb and amuleapi
-# log in with it and never need GUI_PWD
+# removes ECPassword on start, so remote.conf (amulecmd) and amuleapi.conf keep a copy
 AMULE_EC_HASH=$(sed -sn -e 's/^ECPassword=//p' -e 's/^PasswordMD5=//p' -e '/^\[EC\]/,/^\[/s/^Password=//p' \
     "${AMULE_CONF}" "${AMULEAPI_CONF}" "${REMOTE_CONF}" 2>/dev/null | grep -x '[0-9a-fA-F]\{32\}' | head -n 1)
 [ -n "${AMULE_EC_HASH}" ] || printf "[INIT] WARNING: External Connections password not found. Set GUI_PWD to fix it.\n"
 
 if [ ! -f ${REMOTE_CONF} ]; then
-    # The new random password is only used by the legacy Web UI
-    if [ "${LEGACY_AMULEWEB_ENABLED}" = "true" ] && [ -z "${WEBUI_PWD}" ] && [ "${AMULE_CONF_CREATED}" != "true" ]; then
-        printf "[INIT] Web UI password: %s\n" "${AMULE_WEBUI_PWD}"
-    fi
-
     printf "[INIT] File %s NOT found. Generating new default configuration ...\n" "${REMOTE_CONF}"
     cat > ${REMOTE_CONF} <<- EOM
 Locale=
@@ -301,24 +269,13 @@ Port=4712
 Password=${AMULE_EC_HASH}
 ZLIB=1
 ForceZLIB=0
-[WebServer]
-Port=4711
-UPnPWebServerEnabled=0
-UPnPTCPPort=50001
-Template=
-UseGzip=1
-AllowGuest=0
-AdminPassword=${AMULE_WEBUI_ENCODED_PWD}
-GuestPassword=
-PageRefreshTime=120
 EOM
-    printf "[INIT] File %s successfullly generated.\n" "${REMOTE_CONF}"
+    printf "[INIT] File %s successfully generated.\n" "${REMOTE_CONF}"
 else
     printf "[INIT] File %s found. Using existing configuration.\n" "${REMOTE_CONF}"
 fi
 
-# Ensure WebServer and amuleapi are not started by amuled (they run as their own services)
-sed -i '/^\[WebServer\]/,/^\[/{s/^Enabled=.*/Enabled=0/}' "${AMULE_CONF}"
+# amuleapi runs as its own service, so amuled must not start it
 sed -i '/^\[AmuleApi\]/,/^\[/{s/^Enabled=.*/Enabled=0/}' "${AMULE_CONF}"
 
 # Enable IP2Country on configurations created before 3.1.0. amuled writes GeoIPSource when
@@ -335,17 +292,6 @@ sed -i 's|^Nick=http://www.aMule.org$|Nick=https://amule-org.github.io|' "${AMUL
 # by 3.1.0. Remove the untouched 3.1.0 default so the new one applies. A custom list is kept
 if grep -qxF 'ExcludeSharePatterns=.DS_Store|._*|.Spotlight-V100|.Trashes|.fseventsd|.DocumentRevisions-V100|.TemporaryItems|.apdisk|Thumbs.db|ehthumbs.db|desktop.ini|.directory' "${AMULE_CONF}"; then
     sed -i '/^ExcludeSharePatterns=/d' "${AMULE_CONF}"
-fi
-
-# Migrate configs from the removed AmuleWebUI-Reloaded theme to the default theme,
-# unless the user mounted it (or any theme) as an external volume at that path.
-if [ ! -d /usr/share/amule/webserver/AmuleWebUI-Reloaded ]; then
-    sed -i 's/^Template=AmuleWebUI-Reloaded$/Template=/' "${AMULE_CONF}" "${REMOTE_CONF}"
-fi
-
-# Legacy Web UI password
-if [ -n "${WEBUI_PWD}" ]; then
-    sed -i "s/^AdminPassword=.*/AdminPassword=${AMULE_WEBUI_ENCODED_PWD}/" "${REMOTE_CONF}"
 fi
 
 # Set permissions. Every ownership change in the image goes through this function, so a
@@ -365,9 +311,11 @@ if [ -f "${AMULEAPI_CONF}" ]; then
         -e "/^\[EC\]/a PasswordMD5=${AMULE_EC_HASH}" "${AMULEAPI_CONF}"
 fi
 
-# Configure amuleapi (new Web UI + REST API), unless the Web UI is disabled or the legacy
-# amuleweb was requested (amuleweb reads remote.conf, generated above)
-if [ "${WEBUI_ENABLED:-true}" = "true" ] && [ "${LEGACY_AMULEWEB_ENABLED}" != "true" ]; then
+if [ "${LEGACY_AMULEWEB_ENABLED}" = "true" ]; then
+    printf "[INIT] WARNING: LEGACY_AMULEWEB_ENABLED is ignored, amuleweb was removed in aMule 3.3.0.\n"
+fi
+
+if [ "${WEBUI_ENABLED:-true}" = "true" ]; then
     if [ ! -f "${AMULEAPI_CONF}" ]; then
         printf "[INIT] File %s NOT found. Generating new default configuration ...\n" "${AMULEAPI_CONF}"
         cat > ${AMULEAPI_CONF} <<- EOM
@@ -387,7 +335,7 @@ LoginLockoutSeconds=300
 [Streaming]
 EventBusRingCapacity=16384
 EOM
-        printf "[INIT] File %s successfullly generated.\n" "${AMULEAPI_CONF}"
+        printf "[INIT] File %s successfully generated.\n" "${AMULEAPI_CONF}"
     else
         printf "[INIT] File %s found. Using existing configuration.\n" "${AMULEAPI_CONF}"
     fi
@@ -406,9 +354,8 @@ EOM
 
     # Web UI passwords. Stored salted and stretched, so they can only be replaced
     if [ -n "${WEBUI_PWD}" ] || [ ! -f "${AMULEAPI_PASSWORDS}" ]; then
-        if [ -z "${WEBUI_PWD}" ] && [ "${AMULE_CONF_CREATED}" != "true" ]; then
-            printf "[INIT] Web UI password: %s\n" "${AMULE_WEBUI_PWD}"
-        fi
+        AMULE_WEBUI_PWD="${WEBUI_PWD:-$(pwgen -s 14)}"
+        [ -n "${WEBUI_PWD}" ] || printf "[INIT] Web UI password: %s\n" "${AMULE_WEBUI_PWD}"
         # Through stdin, so the password doesn't show up in the process list
         printf '%s\n' "${AMULE_WEBUI_PWD}" | amuleapi --config-dir="${AMULE_HOME}" --no-log-file --set-admin-pass-stdin
     fi

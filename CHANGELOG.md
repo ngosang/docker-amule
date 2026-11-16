@@ -2,12 +2,16 @@
 
 ## 3.3.0-1 (unreleased)
 
-* **Breaking change:** amulegui and amulecmd must be 3.3.0 or later, read "Upgrading to 3.3.0" in the README
+* **Breaking changes**, read "Upgrading to 3.3.0" in the README before upgrading:
+  * amulegui and amulecmd have to be updated too, older versions can't connect
+  * The legacy Web UI (amuleweb) and the `LEGACY_AMULEWEB_ENABLED` variable are removed
+  * Going back to the previous image needs a manual step
 * Update aMule to 3.3.0 stable release
-* Replace the bundled `ffprobe` with `amule-media-probe`, the new media metadata helper included in aMule 3.3.0
-* Remove the `FFProbePath` key from the default `amule.conf` template, and `Encryption` from `amuleapi.conf`. Only affects new configurations
-* Keep `GUI_PWD` and the Web UI working with the `ECPasswordVerifier` of aMule 3.3.0. Rolling back to 3.2.0 needs a manual step, read "Upgrading to 3.3.0" in the README
-* Start the legacy Web UI (amuleweb) with `remote.conf`, since aMule 3.3.0 no longer lets it log in with `amule.conf`. Its settings are now read from there
+* The length, bitrate and codec of shared files are now read by a helper included in aMule, instead of the bundled `ffprobe`
+* `GUI_PWD` and the Web UI keep working with the new way aMule stores the External Connections password
+* Passwords are only printed in the logs when they are generated randomly, not when you set them
+* The auto restart mod now shows "Restarting aMule..." in the container logs
+* Remove unused settings from the default configuration files. Only affects new configurations
 
 ## 3.2.0-1 (2026/10/28)
 
