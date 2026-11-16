@@ -9,6 +9,7 @@
 * Update aMule to 3.3.0 stable release
 * The length, bitrate and codec of shared files are now read by a helper included in aMule, instead of the bundled `ffprobe`
 * `GUI_PWD` and the Web UI keep working with the new way aMule stores the External Connections password
+* `remote.conf` keeps the External Connections password digest in `[EC] PasswordMD5`, updated on every start and readable only by its owner
 * Passwords are only printed in the logs when they are generated randomly, not when you set them
 * The auto restart mod now shows "Restarting aMule..." in the container logs
 * Remove unused settings from the default configuration files. Only affects new configurations

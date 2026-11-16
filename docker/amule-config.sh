@@ -3,6 +3,7 @@
 AMULE_UID=${PUID:-1000}
 AMULE_GID=${PGID:-1000}
 
+# /incoming and /temp: volumes of image versions before 2.3.3-22
 if [ -n "${INCOMING_DIR}" ]; then
     AMULE_INCOMING="${INCOMING_DIR}"
 elif [ -d "/incoming" ]; then
@@ -48,27 +49,16 @@ else
     useradd -u "${AMULE_UID}" -g "${AMULE_GROUP}" -s "/usr/sbin/nologin" -d "/home/amule" -M -N "${AMULE_USER}"
 fi
 
-if [ ! -d "${AMULE_INCOMING}" ]; then
-    printf "[INIT] Directory %s does not exist. Creating ...\n" "${AMULE_INCOMING}"
-    mkdir -p "${AMULE_INCOMING}"
-fi
+mkdir -p "${AMULE_INCOMING}" "${AMULE_TEMP}" "${AMULE_HOME}"
 
-if [ ! -d "${AMULE_TEMP}" ]; then
-    printf "[INIT] Directory %s does not exist. Creating ...\n" "${AMULE_TEMP}"
-    mkdir -p "${AMULE_TEMP}"
-fi
-
-if [ ! -d ${AMULE_HOME} ]; then
-    printf "[INIT] Directory %s NOT found. Creating directory ...\n" "${AMULE_HOME}"
-    mkdir -p "${AMULE_HOME}"
-fi
-
-AMULE_GUI_PWD="${GUI_PWD:-$(pwgen -s 14)}"
-AMULE_GUI_ENCODED_PWD=$(printf "%s" "${AMULE_GUI_PWD}" | md5sum | cut -d ' ' -f 1)
+AMULE_GUI_PWD="${GUI_PWD}"
 
 if [ ! -f ${AMULE_CONF} ]; then
-    [ -n "${GUI_PWD}" ] || printf "[INIT] Remote GUI password: %s\n" "${AMULE_GUI_PWD}"
-    printf "[INIT] File %s NOT found. Generating new default configuration ...\n" "${AMULE_CONF}"
+    if [ -z "${AMULE_GUI_PWD}" ]; then
+        AMULE_GUI_PWD=$(pwgen -s 14)
+        printf "[INIT] Remote GUI password: %s\n" "${AMULE_GUI_PWD}"
+    fi
+    printf "[INIT] Generating default %s ...\n" "${AMULE_CONF}"
     cat > ${AMULE_CONF} <<- EOM
 [eMule]
 Nick=https://amule-org.github.io
@@ -185,7 +175,6 @@ UseSrcSeeds=0
 AcceptExternalConnections=1
 ECAddress=
 ECPort=4712
-ECPassword=${AMULE_GUI_ENCODED_PWD}
 UPnPECEnabled=0
 ShowProgressBar=1
 ShowPercent=1
@@ -241,93 +230,73 @@ CoreCommand=
 GUIEnabled=0
 GUICommand=
 EOM
-    printf "[INIT] File %s successfully generated.\n" "${AMULE_CONF}"
-else
-    printf "[INIT] File %s found. Using existing configuration.\n" "${AMULE_CONF}"
 fi
 
-# amuled replaces ECPassword with ECPasswordVerifier on start, so it is written back whenever
-# GUI_PWD is set: a different digest replaces the verifier, a matching one is removed again
-if [ -n "${GUI_PWD}" ]; then
-    sed -i -e '/^ECPassword=/d' \
-        -e "/^\[ExternalConnect\]/a ECPassword=${AMULE_GUI_ENCODED_PWD}" "${AMULE_CONF}"
+# Migrations of configurations created by older image versions. They run before
+# amuled --set-ec-pass-stdin below, which rewrites amule.conf
+# Before 3.0.0-1: the old default nickname. A custom one is kept
+sed -i 's|^Nick=http://www.aMule.org$|Nick=https://amule-org.github.io|' "${AMULE_CONF}"
+# Before 3.1.0-1: IP2Country was off. amuled saves GeoIPSource, so a later opt-out is kept
+if ! grep -q '^GeoIPSource=' "${AMULE_CONF}"; then
+    sed -i 's/^GeoIPEnabled=.*/GeoIPEnabled=1/' "${AMULE_CONF}"
 fi
-
-# MD5 digest of the External Connections password, from the first file that has it. amuled
-# removes ECPassword on start, so remote.conf (amulecmd) and amuleapi.conf keep a copy
-AMULE_EC_HASH=$(sed -sn -e 's/^ECPassword=//p' -e 's/^PasswordMD5=//p' -e '/^\[EC\]/,/^\[/s/^Password=//p' \
-    "${AMULE_CONF}" "${AMULEAPI_CONF}" "${REMOTE_CONF}" 2>/dev/null | grep -x '[0-9a-fA-F]\{32\}' | head -n 1)
-[ -n "${AMULE_EC_HASH}" ] || printf "[INIT] WARNING: External Connections password not found. Set GUI_PWD to fix it.\n"
-
-if [ ! -f ${REMOTE_CONF} ]; then
-    printf "[INIT] File %s NOT found. Generating new default configuration ...\n" "${REMOTE_CONF}"
-    cat > ${REMOTE_CONF} <<- EOM
-Locale=
-[EC]
-Host=127.0.0.1
-Port=4712
-Password=${AMULE_EC_HASH}
-ZLIB=1
-ForceZLIB=0
-EOM
-    printf "[INIT] File %s successfully generated.\n" "${REMOTE_CONF}"
-else
-    printf "[INIT] File %s found. Using existing configuration.\n" "${REMOTE_CONF}"
+# Saved by 3.1.0-1: its default ExcludeSharePatterns shares Office documents. Removing it
+# applies the current default. A custom list is kept
+if grep -qxF 'ExcludeSharePatterns=.DS_Store|._*|.Spotlight-V100|.Trashes|.fseventsd|.DocumentRevisions-V100|.TemporaryItems|.apdisk|Thumbs.db|ehthumbs.db|desktop.ini|.directory' "${AMULE_CONF}"; then
+    sed -i '/^ExcludeSharePatterns=/d' "${AMULE_CONF}"
+fi
+# Before 3.0.1-1: the auto share mod left shareddir-recursive.dat read-only, and aMule rewrites it
+chmod u+rw "${AMULE_HOME}"/shareddir*.dat 2>/dev/null || true
+# Before 3.3.0-1: the legacy Web UI
+if [ "${LEGACY_AMULEWEB_ENABLED}" = "true" ]; then
+    printf "[INIT] WARNING: LEGACY_AMULEWEB_ENABLED is ignored, amuleweb was removed in aMule 3.3.0.\n"
 fi
 
 # amuleapi runs as its own service, so amuled must not start it
 sed -i '/^\[AmuleApi\]/,/^\[/{s/^Enabled=.*/Enabled=0/}' "${AMULE_CONF}"
 
-# Enable IP2Country on configurations created before 3.1.0. amuled writes GeoIPSource when
-# it saves the preferences, so this only runs once and a later opt-out is respected
-if ! grep -q '^GeoIPSource=' "${AMULE_CONF}"; then
-    sed -i 's/^GeoIPEnabled=.*/GeoIPEnabled=1/' "${AMULE_CONF}"
+# amuled keeps only a verifier of the EC password; its clients need the MD5 digest
+if [ -n "${AMULE_GUI_PWD}" ]; then
+    # A muleLock left by an unclean stop is owned by PUID and makes this root run fail
+    rm -f "${AMULE_HOME}/muleLock"
+    if ! EC_PASS_LOG=$(printf '%s\n' "${AMULE_GUI_PWD}" | amuled --config-dir="${AMULE_HOME}" --set-ec-pass-stdin 2>&1); then
+        printf "%s\n[INIT] ERROR: could not save the External Connections password.\n" "${EC_PASS_LOG}"
+        exit 1
+    fi
+    printf '%s\n' "${EC_PASS_LOG}"
+    # The digest comes from amuleapi, since aMule's MD5 differs from md5sum for non-ASCII passwords
+    EC_TMP=$(mktemp -d)
+    printf '%s\n' "${AMULE_GUI_PWD}" | amuleapi --config-dir="${EC_TMP}" --no-log-file --set-ec-pass-stdin >/dev/null
+    AMULE_EC_HASH=$(sed -n 's/^PasswordMD5=//p' "${EC_TMP}/amuleapi.conf")
+    rm -r "${EC_TMP}"
+else
+    # PasswordMD5, or ECPassword and [EC] Password from configs before 3.3.0-1
+    AMULE_EC_HASH=$(sed -sn -e 's/^ECPassword=//p' -e 's/^PasswordMD5=//p' -e '/^\[EC\]/,/^\[/s/^Password=//p' \
+        "${AMULE_CONF}" "${REMOTE_CONF}" "${AMULEAPI_CONF}" 2>/dev/null | grep -x '[0-9a-fA-F]\{32\}' | head -n 1)
+    [ -n "${AMULE_EC_HASH}" ] || printf "[INIT] WARNING: External Connections password not found. Set GUI_PWD to fix it.\n"
 fi
 
-# Migrate the default nickname of old image versions to the current aMule default.
-# A nickname chosen by the user is left untouched
-sed -i 's|^Nick=http://www.aMule.org$|Nick=https://amule-org.github.io|' "${AMULE_CONF}"
-
-# aMule 3.2.0 stops sharing Office documents by default, but keeps the exclusion list saved
-# by 3.1.0. Remove the untouched 3.1.0 default so the new one applies. A custom list is kept
-if grep -qxF 'ExcludeSharePatterns=.DS_Store|._*|.Spotlight-V100|.Trashes|.fseventsd|.DocumentRevisions-V100|.TemporaryItems|.apdisk|Thumbs.db|ehthumbs.db|desktop.ini|.directory' "${AMULE_CONF}"; then
-    sed -i '/^ExcludeSharePatterns=/d' "${AMULE_CONF}"
-fi
-
-# Set permissions. Every ownership change in the image goes through this function, so a
-# failure never stops the container: on network mounts (NFS, CIFS/SMB) chown is usually
-# rejected and the ownership comes from the export or from the mount options instead
-fix_permissions() {
-    chown -R "${AMULE_UID}:${AMULE_GID}" "$1" 2>/dev/null && return 0
-    printf "[INIT] WARNING: could not change the ownership of %s. This is expected on NFS or CIFS/SMB mounts: set PUID/PGID to match the share, or set FIX_PERMISSIONS=false to skip this step for the download directories.\n" "$1"
-}
-
-# Sync the digest to remote.conf and amuleapi.conf. A plaintext [EC] Password in
-# amuleapi.conf is removed (amuleapi refuses to start with both)
-sed -i "/^\[EC\]/,/^\[/{s/^Password=.*/Password=${AMULE_EC_HASH}/}" "${REMOTE_CONF}"
-if [ -f "${AMULEAPI_CONF}" ]; then
-    grep -q '^\[EC\]' "${AMULEAPI_CONF}" || printf '[EC]\n' >> "${AMULEAPI_CONF}"
+# Clients refuse a file with both [EC] Password (old key) and PasswordMD5
+sync_ec_digest() {
+    [ -n "${AMULE_EC_HASH}" ] || return 0
+    [ -f "$1" ] || printf "[INIT] Generating default %s ...\n" "$1"
+    grep -q '^\[EC\]' "$1" 2>/dev/null || printf '[EC]\n' >> "$1"
     sed -i -e '/^\[EC\]/,/^\[/{/^Password=/d;/^PasswordMD5=/d}' \
-        -e "/^\[EC\]/a PasswordMD5=${AMULE_EC_HASH}" "${AMULEAPI_CONF}"
-fi
-
-if [ "${LEGACY_AMULEWEB_ENABLED}" = "true" ]; then
-    printf "[INIT] WARNING: LEGACY_AMULEWEB_ENABLED is ignored, amuleweb was removed in aMule 3.3.0.\n"
-fi
+        -e "/^\[EC\]/a PasswordMD5=${AMULE_EC_HASH}" "$1"
+    chmod 600 "$1"
+}
+sync_ec_digest "${REMOTE_CONF}"
+[ ! -f "${AMULEAPI_CONF}" ] || sync_ec_digest "${AMULEAPI_CONF}"
 
 if [ "${WEBUI_ENABLED:-true}" = "true" ]; then
     if [ ! -f "${AMULEAPI_CONF}" ]; then
-        printf "[INIT] File %s NOT found. Generating new default configuration ...\n" "${AMULEAPI_CONF}"
+        printf "[INIT] Generating default %s ...\n" "${AMULEAPI_CONF}"
         cat > ${AMULEAPI_CONF} <<- EOM
 [Server]
 BindAddress=0.0.0.0
 Port=4711
 AllowCORS=0
 StaticRoot=
-[EC]
-Host=127.0.0.1
-Port=4712
-PasswordMD5=${AMULE_EC_HASH}
 [Auth]
 LoginFailureWindowSeconds=60
 LoginFailureThreshold=5
@@ -335,28 +304,22 @@ LoginLockoutSeconds=300
 [Streaming]
 EventBusRingCapacity=16384
 EOM
-        printf "[INIT] File %s successfully generated.\n" "${AMULEAPI_CONF}"
-    else
-        printf "[INIT] File %s found. Using existing configuration.\n" "${AMULEAPI_CONF}"
+        sync_ec_digest "${AMULEAPI_CONF}"
     fi
 
-    # Sub-path for a reverse proxy, such as /amule. Not set means no path
+    # Sub-path for a reverse proxy, such as /amule
     sed -i '/^\[Server\]/,/^\[/{/^BasePath=/d}' "${AMULEAPI_CONF}"
     if [ -n "${WEBUI_BASE_PATH}" ]; then
         sed -i "/^\[Server\]/a BasePath=${WEBUI_BASE_PATH}" "${AMULEAPI_CONF}"
     fi
 
-    # amuleapi refuses to start, and to run the --set-*-pass below, if any of its files
-    # is readable by group or others. It creates them 600, so this is only for the ones
-    # restored from a backup with looser permissions
-    chmod 600 "${AMULEAPI_CONF}"
-    chmod 600 "${AMULE_HOME}"/amuleapi-* 2>/dev/null || true
+    # amuleapi refuses to start, or to set passwords, if its files are accessible by group or others
+    chmod 600 "${AMULE_HOME}"/amuleapi* 2>/dev/null || true
 
     # Web UI passwords. Stored salted and stretched, so they can only be replaced
     if [ -n "${WEBUI_PWD}" ] || [ ! -f "${AMULEAPI_PASSWORDS}" ]; then
         AMULE_WEBUI_PWD="${WEBUI_PWD:-$(pwgen -s 14)}"
         [ -n "${WEBUI_PWD}" ] || printf "[INIT] Web UI password: %s\n" "${AMULE_WEBUI_PWD}"
-        # Through stdin, so the password doesn't show up in the process list
         printf '%s\n' "${AMULE_WEBUI_PWD}" | amuleapi --config-dir="${AMULE_HOME}" --no-log-file --set-admin-pass-stdin
     fi
     # Defined but empty disables the read-only guest account, the amuleapi default
@@ -365,22 +328,21 @@ EOM
     fi
 fi
 
-# aMule 3.2.0 refuses download and shared folders set from the Web UI or amulegui unless they
-# are under a root listed in allowed-remote-dirs.dat, empty by default. Seed it once with
-# /downloads and the incoming and temp directories in amule.conf; later edits are kept
+# Remote clients can only set folders under the roots in this file, empty by default. Seeded
+# once, later edits are kept
 ALLOWED_REMOTE_DIRS=${AMULE_HOME}/allowed-remote-dirs.dat
 if [ ! -f "${ALLOWED_REMOTE_DIRS}" ]; then
-    printf "[INIT] File %s NOT found. Allowing remote folder changes under /downloads and the incoming and temp directories ...\n" "${ALLOWED_REMOTE_DIRS}"
+    printf "[INIT] Generating default %s ...\n" "${ALLOWED_REMOTE_DIRS}"
     { printf '/downloads\n'; sed -n 's/^IncomingDir=//p;s/^TempDir=//p' "${AMULE_CONF}"; } | tr -d '\r' | sort -u > "${ALLOWED_REMOTE_DIRS}"
 fi
 
-# The configuration directory is always chowned: amuled runs as PUID/PGID and cannot
-# write there otherwise. FIX_PERMISSIONS only gates the download directories
+# Never fails, since the entrypoint runs with set -e and chown is rejected on NFS or CIFS/SMB
+fix_permissions() {
+    chown -R "${AMULE_UID}:${AMULE_GID}" "$1" 2>/dev/null && return 0
+    printf "[INIT] WARNING: could not change the ownership of %s. This is expected on NFS or CIFS/SMB mounts: set PUID/PGID to match the share, or set FIX_PERMISSIONS=false to skip this step for the download directories.\n" "$1"
+}
+# amuled runs as PUID/PGID. FIX_PERMISSIONS only gates the download directories
 fix_permissions "${AMULE_HOME}"
-# Old image versions set shareddir-recursive.dat read-only (chmod 444) to work around an
-# aMule 3.0.0 bug. aMule rewrites all three shareddir*.dat files on every share rescan, so
-# a leftover read-only file fails with 'Permission denied'. The chown above doesn't fix modes
-chmod u+rw "${AMULE_HOME}"/shareddir*.dat 2>/dev/null || true
 if [ "${FIX_PERMISSIONS:-true}" = "true" ]; then
     fix_permissions "${AMULE_INCOMING}"
     fix_permissions "${AMULE_TEMP}"

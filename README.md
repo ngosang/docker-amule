@@ -236,7 +236,8 @@ Read the upstream [release notes](https://amule-org.github.io/changelog/3.3.0). 
 2. **Rolling back to 3.2.0 needs `ECPassword`.** aMule 3.3.0 replaces it in `amule.conf`
    with `ECPasswordVerifier`, and 3.2.0 does not start without it (`GUI_PWD` does not add
    it back). Before rolling back, add `ECPassword=<digest>` under `[ExternalConnect]`,
-   copying the digest from `Password` in the `[EC]` section of `remote.conf`.
+   copying the digest from `PasswordMD5` in the `[EC]` section of `remote.conf`. For
+   amulecmd inside the container, also add `Password=<digest>` to that `[EC]` section.
 3. **The legacy Web UI (`amuleweb`) is removed.** `LEGACY_AMULEWEB_ENABLED` is ignored and
    amuleapi starts instead, see [Upgrading from 3.0.x](#upgrading-from-30x).
 
