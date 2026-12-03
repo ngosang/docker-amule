@@ -150,7 +150,7 @@ services:
       - "4712:4712" # External connections (amulegui, amulecmd)
       - "4662:4662" # ED2K client-to-client TCP (required for High ID)
       - "4665:4665/udp" # ED2K server UDP (global searches, TCP port +3)
-      - "4672:4672/udp" # Extended eMule protocol and Kademlia UDP
+      - "4672:4672/udp" # Extended eMule protocol, Kademlia, uTP and QUIC
     volumes:
       - <fill_amule_configuration_path>:/home/amule/.aMule
       - <fill_amule_downloads_path>:/downloads
@@ -195,7 +195,7 @@ Container images are configured using parameters passed at runtime (such as thos
 | `-p 4712` | External connections port (amulegui, amulecmd). |
 | `-p 4662` | ED2K client-to-client TCP (required for High ID). It must be open to the Internet. |
 | `-p 4665/udp` | ED2K server UDP (global searches, TCP port +3). It must be open to the Internet. |
-| `-p 4672/udp` | Extended eMule protocol and Kademlia UDP. It must be open to the Internet. |
+| `-p 4672/udp` | Extended eMule protocol, Kademlia, uTP and QUIC. It must be open to the Internet. |
 | `-e PUID=1000` | for UserID - see below for explanation. |
 | `-e PGID=1000` | for GroupID - see below for explanation. |
 | `-e UMASK=0002` | Set the umask for file creation. Optional, defaults to `0002` (files: 664, dirs: 775, group write access). |

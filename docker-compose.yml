@@ -18,7 +18,7 @@ services:
       - "4712:4712" # External connections (amulegui, amulecmd)
       - "4662:4662" # ED2K client-to-client TCP (required for High ID)
       - "4665:4665/udp" # ED2K server UDP (global searches, TCP port +3)
-      - "4672:4672/udp" # Extended eMule protocol and Kademlia UDP
+      - "4672:4672/udp" # Extended eMule protocol, Kademlia, uTP and QUIC
     volumes:
       - <fill_amule_configuration_path>:/home/amule/.aMule
       - <fill_amule_downloads_path>:/downloads

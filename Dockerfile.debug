@@ -6,9 +6,11 @@ WORKDIR /tmp
 
 # Install build tools
 # libatomic1: required for 32-bit targets (386, arm/v5, arm/v7)
+# ngtcp2 and GnuTLS: required for QUIC, on by default since aMule 3.3.0
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential cmake make git binutils-dev ca-certificates pkg-config python3 libatomic1 \
         libboost-dev libcrypto++-dev libmaxminddb-dev libreadline-dev libcurl4-openssl-dev libpcre2-dev zlib1g-dev libupnp-dev \
+        libngtcp2-dev libngtcp2-crypto-gnutls-dev libgnutls28-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # wxWidgets is built from source because of a bug in wx: amuled hits a use-after-free in
@@ -86,6 +88,7 @@ COPY --from=builder /usr/lib/libwx_baseu*.so.0.*.* /usr/lib/
 # and remove unnecessary locale files
 RUN apt-get update && apt-get install -y --no-install-recommends \
         libcrypto++8t64 libreadline8t64 libgcc-s1 libstdc++6 libpcre2-32-0 libupnp17t64 libmaxminddb0 \
+        libngtcp2-16 libngtcp2-crypto-gnutls8 libgnutls30t64 \
         libatomic1 libbinutils ca-certificates curl tzdata procps pwgen s6 cron systemd-standalone-sysusers \
         gdb strace lsof heaptrack \
     && rm -rf /var/lib/apt/lists/* /usr/share/locale /usr/share/doc/* /usr/share/doc-base /usr/share/lintian && \
